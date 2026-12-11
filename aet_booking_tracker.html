@@ -528,10 +528,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
     <div class="field"><label>Seat / Berth (Plads/køje)</label><input id="tk-seat"></div>
   </div>
 
+  <div id="tk-followup-section">
   <div class="section-divider">Follow-up</div>
   <div class="row2">
     <div class="field"><label>Booking Opens <span style="font-weight:400;color:#aaa">(if it can't be booked yet)</span></label><input type="date" id="tk-opensdate"></div>
     <div class="field"><label>Follow-up Date <span style="font-weight:400;color:#aaa">(shows in agent's My Action List from this date, until booked)</span></label><input type="date" id="tk-followupdate"></div>
+  </div>
   </div>
 
   <div class="section-divider">Status</div>
@@ -3612,18 +3614,31 @@ window.renderSops = function renderSops() {
 const TICKET_MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const TICKET_TYPE_LABELS = { realnorth: 'Real North', lomprayah: 'Lomprayah', train: 'Train' };
 function ticketTypeLabel(type) { return TICKET_TYPE_LABELS[type] || type; }
+// Same per-type wording used in the ticket modal (openTicketModal's isTrain/isRealNorth labels),
+// exposed as standalone helpers so the Lomprayah/Real North grouped-card list rows (added 2026-12-11,
+// per Harry's "der er godt plads til at vise mere" — End Time + vehicle no. now show directly in the
+// row, not just inside the edit modal) use the exact same label text instead of a second hardcoded copy.
+function ticketEndTimeLabel(type) { return type === 'realnorth' ? 'End Time' : 'Arrival Time'; }
+function ticketVehicleLabel(type) { return type === 'train' ? 'Train No.' : (type === 'realnorth' ? 'Flight No.' : 'Boat/Ferry No.'); }
 
 // Red warning badge on each transport tab (2026-12-11, replaces the earlier idea of an automatic
 // reminder email — Harry asked for an in-app warning instead, since it avoids needing Firebase
 // Cloud Functions / the Blaze plan just to send a 30-day-out reminder). Counts tickets of that type
-// which are departing within 30 days (or whose departure date has already passed — overdue is at
-// least as urgent as "within 30 days") and still not Booked, excluding Cancelled. Shown on the tab
-// itself so it's visible no matter which tab is currently open, not just when viewing that list.
+// departing between today and 30 days from now (inclusive) that are still not Booked, excluding
+// Cancelled. BUG FIX 2026-12-11: the first version only checked `departureDate <= cutoff` with no
+// lower bound, so an old never-booked ticket whose departure date is long in the past (e.g. a
+// historical Train entry from before Booked was consistently used) counted forever — it's hidden
+// from the tab's own default "Upcoming" view (`departureDate >= todayStr`), so Harry saw a red
+// badge on Train while everything he could actually see within 30 days was already Booked. Now
+// requires `departureDate >= todayStr` too, matching the tab's own Upcoming/History split — a
+// genuinely overdue-and-never-booked ticket still shows up (and should get fixed) under that tab's
+// own "History" filter, it just no longer inflates this 30-day badge.
 function countUnbookedWithin30Days(type) {
   const todayStr = thailandTodayStr();
   const cutoff = addDaysToDateStr(todayStr, 30);
   return transportTickets.filter(t =>
-    t.type === type && !t.cancelled && !t.booked && t.departureDate && t.departureDate <= cutoff
+    t.type === type && !t.cancelled && !t.booked && t.departureDate &&
+    t.departureDate >= todayStr && t.departureDate <= cutoff
   ).length;
 }
 function updateTransportWarningBadges() {
@@ -3837,6 +3852,13 @@ window.openTicketModal = function(type, ticket) {
   document.getElementById('tk-wagon').value = ticket ? (ticket.wagon||'') : '';
   document.getElementById('tk-seat').value = ticket ? (ticket.seat||'') : '';
 
+  // Real North doesn't use the manual Booking Opens / Follow-up Date fields at all — Harry said so
+  // directly, and it fits: the 30-day tab-bar warning badge already covers "needs booking soon" for
+  // Real North automatically from departureDate, so a manually-set follow-up date is redundant there.
+  // Section hidden entirely for Real North; Lomprayah/Train keep it exactly as before. The underlying
+  // bookingOpensDate/followUpDate fields still exist on the ticket doc (just stay empty for Real North,
+  // harmless) — this is a UI-only change, same minimal-risk pattern as the Class field above.
+  document.getElementById('tk-followup-section').style.display = isRealNorth ? 'none' : '';
   document.getElementById('tk-opensdate').value = ticket ? (ticket.bookingOpensDate||'') : '';
   document.getElementById('tk-followupdate').value = ticket ? (ticket.followUpDate||'') : '';
 
@@ -4039,11 +4061,18 @@ function ticketRowMeta(t, todayStr) {
 // all of a customer's routes.
 function ticketRouteRowHtml(t, todayStr) {
   const meta = ticketRowMeta(t, todayStr);
+  // Real North's row shows only Booked, not Sent — Harry's explicit ask ("Kun Booked skal bruges").
+  // Lomprayah keeps both, unchanged. "Sent to partner" still exists in the edit modal/data for Real
+  // North (he only asked to drop it from the list row), so nothing is deleted, just not shown here.
+  const sentCell = (t.type === 'realnorth') ? '' :
+    `<td onclick="event.stopPropagation()"><input type="checkbox" ${t.sentToPartner?'checked':''} onchange="toggleTicketFlag('${t.id}','sentToPartner')"></td>`;
   return `<tr${meta.styleAttr}>
     <td>${esc(meta.depLabel)}${meta.followupDue ? ' <span class="badge b-pending" style="font-size:10px">follow-up due</span>' : ''}</td>
     <td>${esc(t.from||'—')} → ${esc(t.to||'—')}</td>
+    <td>${esc(t.arrivalTime||'—')}</td>
+    <td>${esc(t.vehicleNo||'—')}</td>
     <td onclick="event.stopPropagation()"><input type="checkbox" ${t.booked?'checked':''} onchange="toggleTicketFlag('${t.id}','booked')"></td>
-    <td onclick="event.stopPropagation()"><input type="checkbox" ${t.sentToPartner?'checked':''} onchange="toggleTicketFlag('${t.id}','sentToPartner')"></td>
+    ${sentCell}
     <td onclick="event.stopPropagation()"><input type="text" class="ticket-note-input" value="${esc(t.notes||'')}" onchange="updateTicketNotes('${t.id}', this.value)"></td>
     <td style="white-space:nowrap">
       <button class="icon-btn" onclick='openTicketModal("${t.type}", ${JSON.stringify(t).replace(/'/g,"&#39;")})'><i class="ti ti-edit"></i></button>
@@ -4155,7 +4184,7 @@ window.renderTransportTab = function(type) {
         </div>
       </div>
       <div class="card-body"><div class="ticket-table-scroll"><table class="hotels-table ticket-table">
-        <tr><th>Departure</th><th>Route</th><th>Booked</th><th>Sent</th><th>Notes</th><th></th></tr>
+        <tr><th>Departure</th><th>Route</th><th>${esc(ticketEndTimeLabel(type))}</th><th>${esc(ticketVehicleLabel(type))}</th><th>Booked</th>${type === 'realnorth' ? '' : '<th>Sent</th>'}<th>Notes</th><th></th></tr>
         ${routes.map(t => ticketRouteRowHtml(t, todayStr)).join('')}
       </table></div></div>
     </div>`;
