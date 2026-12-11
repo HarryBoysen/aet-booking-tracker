@@ -32,6 +32,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .top-tab{font-size:13px;font-weight:500;color:#888;padding:10px 16px;cursor:pointer;border-bottom:2px solid transparent;display:flex;align-items:center;gap:6px}
 .top-tab:hover{color:#1a1a1a}
 .top-tab.active{color:#1a7a55;border-bottom-color:#1a7a55}
+.tab-warning-badge{display:none;background:#c0392b;color:#fff;font-size:11px;font-weight:600;line-height:1;padding:3px 6px;border-radius:10px;min-width:8px;text-align:center}
 .tab-panel{display:none}
 .tab-panel.active{display:block}
 
@@ -210,8 +211,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
     <div class="top-tab" data-tab="crm" onclick="switchTab('crm')"><i class="ti ti-users"></i> Partners &amp; Hotels</div>
     <div class="top-tab" data-tab="sop" onclick="switchTab('sop')"><i class="ti ti-book"></i> Playbook / SOPs</div>
     <div class="top-tab" data-tab="allotments" onclick="switchTab('allotments')"><i class="ti ti-bed"></i> Allotments</div>
-    <div class="top-tab" data-tab="lomprayah" onclick="switchTab('lomprayah')"><i class="ti ti-anchor"></i> Lomprayah Tickets</div>
-    <div class="top-tab" data-tab="train" onclick="switchTab('train')"><i class="ti ti-train"></i> Train Tickets</div>
+    <div class="top-tab" data-tab="realnorth" onclick="switchTab('realnorth')"><i class="ti ti-ship"></i> Real North <span class="tab-warning-badge" id="realnorthWarningBadge" title="Departing within 30 days, not yet Booked"></span></div>
+    <div class="top-tab" data-tab="lomprayah" onclick="switchTab('lomprayah')"><i class="ti ti-anchor"></i> Lomprayah <span class="tab-warning-badge" id="lomprayahWarningBadge" title="Departing within 30 days, not yet Booked"></span></div>
+    <div class="top-tab" data-tab="train" onclick="switchTab('train')"><i class="ti ti-train"></i> Train <span class="tab-warning-badge" id="trainWarningBadge" title="Departing within 30 days, not yet Booked"></span></div>
   </div>
 
   <!-- MY ACTION LIST TAB -->
@@ -318,6 +320,27 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
     <div id="allotmentRangeNote" style="font-size:12px;color:#888;margin:-8px 0 12px"></div>
     <div id="allotmentList"></div>
     <div id="allotmentEmpty" class="empty" style="display:none">No allotments yet — add the first one!</div>
+  </div>
+
+  <!-- REAL NORTH TICKETS TAB -->
+  <div class="tab-panel" id="panel-realnorth">
+    <div style="display:flex;justify-content:flex-end;margin-bottom:1rem">
+      <button class="btn primary" onclick="openTicketModal('realnorth')"><i class="ti ti-plus"></i> Add Real North ticket</button>
+    </div>
+    <div class="filter-row">
+      <button class="filter-btn active" onclick="setTransportFilter('realnorth','all',this)">Upcoming</button>
+      <button class="filter-btn" onclick="setTransportFilter('realnorth','notbooked',this)">Not booked</button>
+      <button class="filter-btn" onclick="setTransportFilter('realnorth','notsent',this)">Not sent</button>
+      <button class="filter-btn" onclick="setTransportFilter('realnorth','next7',this)">Next 7 days</button>
+      <button class="filter-btn" onclick="setTransportFilter('realnorth','history',this)">History</button>
+    </div>
+    <div class="toolbar">
+      <input type="text" id="realnorthSearch" placeholder="Search guest, booking ref, route..." oninput="renderTransportTab('realnorth')">
+      <select id="realnorthAgentFilter" onchange="renderTransportTab('realnorth')"><option value="">All agents</option></select>
+      <label style="font-size:13px;color:#666;display:flex;align-items:center;gap:6px"><input type="checkbox" id="realnorthShowCancelled" onchange="renderTransportTab('realnorth')"> Show cancelled</label>
+    </div>
+    <div id="realnorthList"></div>
+    <div id="realnorthEmpty" class="empty" style="display:none">No Real North tickets match this view.</div>
   </div>
 
   <!-- LOMPRAYAH TICKETS TAB -->
@@ -493,10 +516,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
   <div class="row3">
     <div class="field"><label>Departure Date</label><input type="date" id="tk-depdate" onchange="onTicketDepDateChange()"></div>
     <div class="field"><label>Departure Time</label><input type="time" id="tk-deptime"></div>
-    <div class="field"><label>Arrival Date <span style="font-weight:400;color:#aaa">(if different — e.g. overnight train)</span></label><input type="date" id="tk-arrdate"></div>
+    <div class="field"><label><span id="tk-arrdate-label">Arrival Date</span> <span id="tk-arrdate-sublabel" style="font-weight:400;color:#aaa">(if different — e.g. overnight train)</span></label><input type="date" id="tk-arrdate"></div>
   </div>
   <div class="row3">
-    <div class="field"><label>Arrival Time</label><input type="time" id="tk-arrtime"></div>
+    <div class="field"><label id="tk-arrtime-label">Arrival Time</label><input type="time" id="tk-arrtime"></div>
     <div class="field" id="tk-vehicleno-field"><label id="tk-vehicleno-label">Train No.</label><input id="tk-vehicleno"></div>
     <div class="field" id="tk-class-field"><label>Class</label><input id="tk-class" placeholder="e.g. 2nd class"></div>
   </div>
@@ -679,7 +702,7 @@ let hotelsCrm = [];
 let sops = [];
 let trips = [];
 let allotments = [];
-let transportTickets = []; // Firestore 'transportTickets' collection — shared by the Lomprayah and Train Tickets tabs, {type: 'lomprayah'|'train', ...}
+let transportTickets = []; // Firestore 'transportTickets' collection — shared by the Real North, Lomprayah and Train Tickets tabs, {type: 'realnorth'|'lomprayah'|'train', ...}
 let dismissedDuplicates = [];
 let users = []; // Firestore 'users' collection: {id, email, displayName, agentName, role}
 let actionViewAll = false; // when true (admin only), My Action List shows everyone's tasks
@@ -715,7 +738,7 @@ let editingAllotmentId = null;
 let editingTicketId = null;
 let editingTicketType = 'lomprayah'; // which tab a new ticket is being added from
 let ticketChildrenAges = [];
-let transportFilterState = { lomprayah: 'all', train: 'all' };
+let transportFilterState = { realnorth: 'all', lomprayah: 'all', train: 'all' };
 let ticketBookingLabelMap = {}; // exact "ref — guest" search-box text -> booking id, rebuilt on every modal open
 let ticketLinkedBookingId = ''; // resolved from the current text in #tk-booking; '' means not linked
 
@@ -819,9 +842,11 @@ function startApp() {
   });
   onSnapshot(collection(db, 'transportTickets'), (snap) => {
     transportTickets = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    renderTransportTab('realnorth');
     renderTransportTab('lomprayah');
     renderTransportTab('train');
     renderActionList();
+    updateTransportWarningBadges();
   });
   onSnapshot(collection(db, 'partners'), (snap) => {
     partners = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -919,6 +944,7 @@ window.switchTab = function(tab) {
   if (tab === 'stats-tab') renderStats();
   if (tab === 'allotments') renderAllotments();
   if (tab === 'action') renderActionList();
+  if (tab === 'realnorth') renderTransportTab('realnorth');
   if (tab === 'lomprayah') renderTransportTab('lomprayah');
   if (tab === 'train') renderTransportTab('train');
 }
@@ -1097,7 +1123,7 @@ function actionListRows(viewingAll) {
     const daysToDep = t.departureDate ? daysBetween(todayStr, t.departureDate) : null;
     const severity = (daysToDep !== null && daysToDep <= 3) ? 'red' : 'amber';
     out.transport.push({ t, category: 'transport', severity, responsible,
-      missing: (t.type === 'train' ? 'Train ticket not booked' : 'Lomprayah ticket not booked'),
+      missing: ticketTypeLabel(t.type) + ' ticket not booked',
       waitedLabel: daysToDep === null ? 'No departure date set'
         : daysToDep < 0 ? `Departure was ${Math.abs(daysToDep)}d ago`
         : `Departs in ${daysToDep}d`,
@@ -1141,7 +1167,7 @@ function ticketActionRowHtml(r, viewingAll) {
   return `<div class="action-row sev-${r.severity}">
     <div class="action-row-main">
       <div class="action-row-title">${esc(t.guest||'—')}${t.bookingRef ? ' · ' + esc(t.bookingRef) : ''}</div>
-      <div class="action-row-sub">${t.type === 'train' ? 'Train' : 'Lomprayah'} · ${esc(t.from||'—')} → ${esc(t.to||'—')} · ${formatTicketDate(t.departureDate)}</div>
+      <div class="action-row-sub">${esc(ticketTypeLabel(t.type))} · ${esc(t.from||'—')} → ${esc(t.to||'—')} · ${formatTicketDate(t.departureDate)}</div>
       <div class="action-row-waited">${esc(r.waitedLabel)}</div>
       <div class="action-row-waited" style="color:#888">${esc(r.dueLabel)}</div>
       <div style="margin-top:4px"><span class="badge b-${r.severity}">${esc(r.missing)}</span> ${agentTag}</div>
@@ -3567,9 +3593,15 @@ window.renderSops = function renderSops() {
   }).join('');
 }
 
-/* ---------- Lomprayah / Train Tickets ---------- */
-// Both tabs share one Firestore collection (`transportTickets`, distinguished by `type`) and one
-// render/edit/save/delete code path. Revised per Harry's 2026-09-23 feedback on the first draft:
+/* ---------- Real North / Lomprayah / Train Tickets ---------- */
+// All three tabs share one Firestore collection (`transportTickets`, distinguished by `type`) and one
+// render/edit/save/delete code path. Real North (added 2026-12-11 per Khun New's request, via Harry)
+// is built identically to Lomprayah — renderTransportTab()'s grouped-card layout, multi-route
+// "Save & add another route" entry, etc. all apply to it automatically since that whole code path
+// already branches on "is it Train" rather than naming Lomprayah specifically; Real North just needed
+// its own tab button/panel and a type value. ticketTypeLabel(type) below maps a type to its display
+// name wherever the UI previously only had to choose between two (now three) labels.
+// Revised per Harry's 2026-09-23 feedback on the first draft:
 // tickets can now link to an existing booking (auto-filling guest/partner so nothing is typed
 // twice), track a manually-set follow-up date that surfaces the ticket in the responsible agent's
 // My Action List, separate Booked / Paid / Sent-to-partner into three independent facts (each with
@@ -3578,6 +3610,31 @@ window.renderSops = function renderSops() {
 // auto-totalled count, and add work-overview filters (Not booked / Not sent / Next 7 days / History)
 // plus a responsible-agent filter — upcoming trips show by default, older ones move to History.
 const TICKET_MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const TICKET_TYPE_LABELS = { realnorth: 'Real North', lomprayah: 'Lomprayah', train: 'Train' };
+function ticketTypeLabel(type) { return TICKET_TYPE_LABELS[type] || type; }
+
+// Red warning badge on each transport tab (2026-12-11, replaces the earlier idea of an automatic
+// reminder email — Harry asked for an in-app warning instead, since it avoids needing Firebase
+// Cloud Functions / the Blaze plan just to send a 30-day-out reminder). Counts tickets of that type
+// which are departing within 30 days (or whose departure date has already passed — overdue is at
+// least as urgent as "within 30 days") and still not Booked, excluding Cancelled. Shown on the tab
+// itself so it's visible no matter which tab is currently open, not just when viewing that list.
+function countUnbookedWithin30Days(type) {
+  const todayStr = thailandTodayStr();
+  const cutoff = addDaysToDateStr(todayStr, 30);
+  return transportTickets.filter(t =>
+    t.type === type && !t.cancelled && !t.booked && t.departureDate && t.departureDate <= cutoff
+  ).length;
+}
+function updateTransportWarningBadges() {
+  ['realnorth', 'lomprayah', 'train'].forEach(type => {
+    const badge = document.getElementById(type + 'WarningBadge');
+    if (!badge) return;
+    const count = countUnbookedWithin30Days(type);
+    badge.textContent = count || '';
+    badge.style.display = count > 0 ? 'inline-block' : 'none';
+  });
+}
 function formatTicketDate(dateStr) {
   if (!dateStr) return '—';
   const parts = dateStr.split('-');
@@ -3729,11 +3786,14 @@ window.openTicketModal = function(type, ticket) {
   editingTicketId = ticket ? ticket.id : null;
   editingTicketType = ticket ? ticket.type : type;
   const isTrain = editingTicketType === 'train';
+  const isRealNorth = editingTicketType === 'realnorth';
   ticketChildrenAges = (ticket && Array.isArray(ticket.childrenAges)) ? ticket.childrenAges.slice() : [];
 
   document.getElementById('ticketFormError').style.display = 'none';
   document.getElementById('ticketRouteAddedMsg').style.display = 'none';
-  document.getElementById('ticketModalTitle').textContent = (ticket ? 'Edit ' : 'New ') + (isTrain ? 'Train Ticket' : 'Lomprayah Ticket');
+  // Real North's modal heading is just "New/Edit Real North" (no trailing "Ticket") per Harry's ask —
+  // Lomprayah/Train keep the "... Ticket" suffix, unchanged.
+  document.getElementById('ticketModalTitle').textContent = (ticket ? 'Edit ' : 'New ') + ticketTypeLabel(editingTicketType) + (isRealNorth ? '' : ' Ticket');
   // Lomprayah bookings often need 2-3 separate routes per customer — this button saves the current
   // route and keeps the modal open with booking/guest/partner/agent/pax carried over, so the next
   // route can be entered without retyping the shared details. Not offered for Train (one leg is the norm).
@@ -3764,8 +3824,14 @@ window.openTicketModal = function(type, ticket) {
   document.getElementById('tk-arrdate').value = ticket ? (ticket.arrivalDate||'') : '';
   document.getElementById('tk-arrtime').value = ticket ? (ticket.arrivalTime||'') : '';
 
-  document.getElementById('tk-vehicleno-label').textContent = isTrain ? 'Train No.' : 'Boat/Ferry No.';
+  // Real North uses "End Date/Time" + "Flight No." and has no Class field — Lomprayah/Train keep
+  // "Arrival Date/Time" + "Boat/Ferry No." or "Train No." and Class, unchanged.
+  document.getElementById('tk-arrdate-label').textContent = isRealNorth ? 'End Date' : 'Arrival Date';
+  document.getElementById('tk-arrdate-sublabel').style.display = isRealNorth ? 'none' : '';
+  document.getElementById('tk-arrtime-label').textContent = isRealNorth ? 'End Time' : 'Arrival Time';
+  document.getElementById('tk-vehicleno-label').textContent = isTrain ? 'Train No.' : (isRealNorth ? 'Flight No.' : 'Boat/Ferry No.');
   document.getElementById('tk-vehicleno').value = ticket ? (ticket.vehicleNo||'') : '';
+  document.getElementById('tk-class-field').style.display = isRealNorth ? 'none' : '';
   document.getElementById('tk-class').value = ticket ? (ticket.classInfo||'') : '';
   document.getElementById('tk-wagon-seat-row').style.display = isTrain ? '' : 'none';
   document.getElementById('tk-wagon').value = ticket ? (ticket.wagon||'') : '';
@@ -3905,7 +3971,7 @@ window.saveTicketAndAddRoute = async function() {
   document.getElementById('tk-notes').value = '';
   document.getElementById('tk-cancelled').checked = false;
 
-  document.getElementById('ticketModalTitle').textContent = 'New Lomprayah Ticket — next route';
+  document.getElementById('ticketModalTitle').textContent = 'New ' + ticketTypeLabel(editingTicketType) + (editingTicketType === 'realnorth' ? '' : ' Ticket') + ' — next route';
   const msgEl = document.getElementById('ticketRouteAddedMsg');
   msgEl.textContent = 'Route saved. Enter the next route below, or click "Save Ticket" when you\'re done.';
   msgEl.style.display = '';
